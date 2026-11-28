@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 
+from response_schema import ResponseValidationError, candidates_schema, chat_schema, normalize_response
 from source_map import code_map, unmatched_guards
 
 
@@ -25,6 +26,9 @@ range принимает начало, исключённый конец и пр
 Строку можно повторить через {"line":[1,2],"repeat":100000}.
 Для цепочки рёбер {"line":[{"index_offset":0},{"index_offset":1}],"start":1,"repeat":99999}
 сгенерирует строки 1 2, 2 3 и так далее. Дай до указанного числа кандидатов.
+У каждого кандидата должны быть reason и ровно одно из полей stdin и rows.
+В строке stdin экранируй переносы как \\n. Для многострочного входа используй rows,
+если текстовый вход слишком длинный. Не добавляй Markdown и пояснения вокруг JSON.
 """
 
 BOUNDARIES = """Этап 1. Дай сначала короткие тесты на границы. Используй минимум, максимум,
@@ -48,9 +52,13 @@ BLOCK_ANALYSIS = """Этап 2. Сравни reference_blocks и solution_blocks
 """
 
 CHAT_PROMPT = """Обсуждай задачу и решения с пользователем. Отвечай обычным текстом.
-Когда пользователь просит подготовить файлы контртестов, верни JSON-объект.
+Для запроса файлов контртестов в терминале используется команда /tests.
+"""
+
+CHAT_TESTS_PROMPT = """Подготовь входы для указанных пользователем решений.
+Верни только один JSON-объект без Markdown и пояснений.
 Ключи объекта — имена .in из solution_files, значения — полное содержимое входа.
-Скрипт проверит эти входы и вернёт результаты в диалог.
+Экранируй переносы в строках как \\n. Если кандидатов нет, верни {}.
 """
 
 
@@ -59,7 +67,11 @@ class ModelError(ValueError):
 
 
 class ModelResponseError(ModelError):
-    pass
+    def __init__(self, message, *, code, finish_reason=None, path=None):
+        super().__init__(message)
+        self.code = code
+        self.finish_reason = finish_reason
+        self.path = path
 
 
 def token():
@@ -75,14 +87,20 @@ def token():
     return key
 
 
-def read_json(s):
-    s = s.strip()
-    if s.startswith("```") and s.endswith("```"):
-        s = "\n".join(s.splitlines()[1:-1])
-    try:
-        return json.loads(s)
-    except (ValueError, RecursionError):
-        raise ModelResponseError("Qwen вернул ответ, который не удалось прочитать как JSON") from None
+def schema_unsupported(error):
+    if getattr(error, "status_code", None) not in (400, 422, 501):
+        return False
+    message = str(error).lower()
+    return (
+        any(field in message for field in ("response_format", "json_schema"))
+        and any(signal in message for signal in (
+            "not supported", "does not support", "unsupported", "not implemented",
+            "unknown field", "unrecognized", "extra inputs are not permitted",
+            "extra fields not permitted",
+            "unexpected field", "unexpected keyword", "expected 'json_object'",
+            "input should be 'text' or 'json_object'",
+        ))
+    )
 
 
 def task_context(task, examples=None):
@@ -119,17 +137,29 @@ class Model:
         self.tokens = {"prompt": 0, "completion": 0}
         self.last_tokens = None
         self.hint = ""
+        self.use_response_schema = True
 
     def complete(self, messages):
+        return self.request(messages).message.content or ""
+
+    def request(self, messages, response_format=None):
         self.requests += 1
         self.last_tokens = None
+        kwargs = {"response_format": response_format} if response_format is not None else {}
         try:
             r = self.client.chat.completions.create(
                 model=self.model_name,
                 messages=messages,
                 max_tokens=self.max_tokens,
+                **kwargs,
             )
         except self.api_error as e:
+            if response_format is not None and schema_unsupported(e):
+                self.use_response_schema = False
+                raise ModelResponseError(
+                    "Шлюз отклонил json_schema. Следующий запрос будет проверен локально.",
+                    code="schema_unsupported",
+                ) from None
             status = getattr(e, "status_code", None)
             reason = str(status) if status is not None else type(e).__name__
             raise ModelError(f"Запрос к Qwen завершился ошибкой ({reason})") from None
@@ -138,8 +168,31 @@ class Model:
             self.tokens["completion"] += r.usage.completion_tokens or 0
             self.last_tokens = r.usage.total_tokens
         if not r.choices:
-            raise ModelResponseError("Qwen не вернул ответ")
-        return r.choices[0].message.content or ""
+            raise ModelResponseError("Qwen не вернул ответ", code="empty")
+        return r.choices[0]
+
+    def complete_json(self, messages, name, schema):
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": name, "schema": schema, "strict": True},
+        } if self.use_response_schema else None
+        choice = self.request(messages, response_format)
+        finish = choice.finish_reason
+        if finish == "length":
+            raise ModelResponseError("Qwen достиг лимита токенов", code="length", finish_reason=finish)
+        if finish != "stop" or getattr(choice.message, "refusal", None):
+            raise ModelResponseError("Qwen не завершил JSON-ответ", code="incomplete", finish_reason=finish)
+        try:
+            return normalize_response(choice.message.content or "", schema)
+        except ResponseValidationError as e:
+            raise ModelResponseError(str(e), code="invalid_json", finish_reason=finish, path=e.path) from None
+
+    def chat_tests(self, messages, names):
+        return self.complete_json(
+            [{"role": "system", "content": CHAT_TESTS_PROMPT}, *messages[1:]],
+            "test_files",
+            chat_schema(names),
+        )
 
     def propose(self, task, name, feedback, count):
         context = task_context(task, 3)
@@ -162,15 +215,11 @@ class Model:
         else:
             context["solution"] = solution
             prompt = BOUNDARIES
-        data = read_json(self.complete([
+        data = self.complete_json([
             {"role": "system", "content": PROMPT + "\n" + prompt},
             {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
-        ]))
-        if isinstance(data, dict):
-            data = data.get("candidates")
-        if not isinstance(data, list):
-            raise ModelResponseError("В ответе Qwen отсутствует список candidates")
-        return data[:count]
+        ], "test_candidates", candidates_schema(count))
+        return data["candidates"]
 
 
 if __name__ == "__main__":

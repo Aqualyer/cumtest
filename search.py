@@ -43,6 +43,7 @@ class Search:
         self.review = {}
         self.events = []
         self.notes = []
+        self.qwen_response_errors = []
         self.counts = Counter()
         self.rounds_by_solution = {}
         self.feedback = {name: deque(maxlen=5) for name in task.solutions}
@@ -237,6 +238,7 @@ class Search:
         o = self.options
         for name in self.task.solutions:
             phase = "boundaries"
+            per_request = o.per_request
             for i in range(1, o.rounds + 1):
                 if self.done():
                     return
@@ -248,10 +250,27 @@ class Search:
                     self.rounds_by_solution[name] = i
                     self.counts[f"qwen_{phase}_requests"] += 1
                     feedback = [{"round": i, "phase": phase, "tested_inputs": self.counts["search_inputs"]}, *self.feedback[name]]
-                    proposals = model.propose(self.task, name, feedback, o.per_request)
+                    proposals = model.propose(self.task, name, feedback, per_request)
                 except ModelResponseError as e:
-                    self.notes.append(f"{name}: {e}")
-                    self.feedback[name].append({"result": str(e)})
+                    self.counts["qwen_response_errors"] += 1
+                    self.qwen_response_errors.append({
+                        "solution": name,
+                        "phase": phase,
+                        "round": i,
+                        "max_candidates": per_request,
+                        "code": e.code,
+                        "finish_reason": e.finish_reason,
+                        "path": e.path,
+                        "detail": str(e),
+                    })
+                    self.notes.append(f"{name}, раунд {i}, {label}: {e}")
+                    if e.code == "length":
+                        per_request = max(1, per_request // 2)
+                        self.feedback[name].append({
+                            "result": "Умести ответ в лимит: используй компактные rows и короткий reason",
+                        })
+                    elif e.code != "schema_unsupported":
+                        self.feedback[name].append({"result": str(e)})
                     continue
                 except (ModelError, OSError, UnicodeError) as e:
                     self.notes.append(f"{name}: {e}")
@@ -267,10 +286,7 @@ class Search:
                         self.feedback[name].append({"result": str(e)})
                         continue
                     phase = "blocks"
-                    reason = candidate.get("reason", "") if isinstance(candidate, dict) else ""
-                    if not isinstance(reason, str):
-                        reason = ""
-                    self.check(data, f"Qwen, раунд {i}", target=name, reason=reason[:500])
+                    self.check(data, f"Qwen, раунд {i}", target=name, reason=candidate["reason"][:500])
             if name not in self.found and self.rounds_by_solution.get(name) == o.rounds:
                 print(f"  {name}: за {o.rounds} раундов контртест не найден", flush=True)
 
@@ -312,5 +328,6 @@ class Search:
             "review": {name: result for name, (_, result) in self.review.items()},
             "missing": [name for name in self.task.solutions if name not in self.found],
             "notes": self.notes,
+            "qwen_response_errors": self.qwen_response_errors,
             "runs": self.events,
         }

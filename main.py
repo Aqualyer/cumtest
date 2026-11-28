@@ -11,7 +11,7 @@ from tempfile import NamedTemporaryFile, mkdtemp
 from types import SimpleNamespace
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
-from model import CHAT_PROMPT, Model, ModelError, ModelResponseError, read_json, task_context
+from model import CHAT_PROMPT, Model, ModelError, ModelResponseError, task_context
 from search import MAX_QWEN_ROUNDS, Search
 from task_spec import load_task, write_template
 
@@ -101,22 +101,10 @@ def submit(path, client, key=None):
     return client_call(client, "submit", str(p), "--key", key)
 
 
-def check_chat_reply(task, search, answer, output):
-    try:
-        cases = read_json(answer)
-    except ModelResponseError:
-        return []
-    if not isinstance(cases, dict):
-        return []
+def check_chat_reply(search, cases, output):
     results = []
     for name, text in cases.items():
-        if name not in task.solutions or not isinstance(text, str):
-            continue
-        try:
-            data = text.encode("utf-8")
-        except UnicodeEncodeError:
-            print(f"Проверка {name} — вход содержит некорректный Unicode")
-            continue
+        data = text.encode("utf-8")
         n = len(search.events)
         search.check(data, "Диалог с Qwen", target=name)
         if len(search.events) == n:
@@ -167,6 +155,7 @@ def chat(o):
     output = o.output or RESULTS / "chat" / task.path.parent.name
     search = Search(task, SimpleNamespace(input_bytes=8 * 1048576, max_tests=300, replay=True))
     print(f"{task.name} — диалог с Qwen. Для выхода введи exit.")
+    print("Чтобы подготовить файлы контртестов, введи /tests и нужные имена решений.")
     for p in (task.reference, *task.solutions.values()):
         print("Загружен:", p.name)
     while True:
@@ -179,9 +168,23 @@ def chat(o):
             return 0
         if not q.strip():
             continue
+        command, *arguments = q.split(maxsplit=1)
+        generate_tests = command == "/tests"
+        if generate_tests:
+            q = arguments[0] if arguments else "Подготовь файлы для решений из solution_files."
         messages.append({"role": "user", "content": q})
         try:
-            answer = model.complete(messages)
+            if generate_tests:
+                try:
+                    cases = model.chat_tests(messages, task.solutions)
+                except ModelResponseError as e:
+                    if e.code != "schema_unsupported":
+                        raise
+                    print(e, file=sys.stderr)
+                    cases = model.chat_tests(messages, task.solutions)
+                answer = json.dumps(cases, ensure_ascii=False)
+            else:
+                answer = model.complete(messages)
         except ModelError as e:
             messages.pop()
             print(e, file=sys.stderr)
@@ -190,7 +193,7 @@ def chat(o):
         print("ИИ:", answer)
         if model.last_tokens is not None:
             print("Токены:", model.last_tokens)
-        results = check_chat_reply(task, search, answer, output)
+        results = check_chat_reply(search, cases, output) if generate_tests else []
         if results:
             messages.append({"role": "user", "content": "Локальная проверка: " + json.dumps(results, ensure_ascii=False)})
 
