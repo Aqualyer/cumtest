@@ -10,12 +10,13 @@
         "9-5.in": "solutions/9-5.py"
     },
     "limits": {
-        "time_s": null,
+        "time_s": 2.0,
         "time_mode": "cpu",
-        "confirm_time_limit": false
+        "confirm_time_limit": true,
+        "output_bytes": 4194304
     },
     "input_schema": null,
     "comparison": "tokens",
-    "validator": null,
+    "validator": "validator.py",
     "checker": null
 }

@@ -9,14 +9,38 @@
         "1-4.in": "solutions/1-4.py",
         "1-5.in": "solutions/1-5.py"
     },
-    "limits": {"confirm_time_limit": false},
+    "limits": {
+        "confirm_time_limit": true,
+        "time_s": 2.0,
+        "time_mode": "cpu"
+    },
     "input_schema": {
         "fields": [
-            {"name": "K1", "min": 1, "max": 1000000},
-            {"name": "M", "min": 1, "max": 1000000},
-            {"name": "K2", "min": 1, "max": 1000000},
-            {"name": "P2", "min": 1, "max": 1000000},
-            {"name": "N2", "min": 1, "max": 1000000}
+            {
+                "name": "K1",
+                "min": 1,
+                "max": 1000000
+            },
+            {
+                "name": "M",
+                "min": 1,
+                "max": 1000000
+            },
+            {
+                "name": "K2",
+                "min": 1,
+                "max": 1000000
+            },
+            {
+                "name": "P2",
+                "min": 1,
+                "max": 1000000
+            },
+            {
+                "name": "N2",
+                "min": 1,
+                "max": 1000000
+            }
         ]
     },
     "comparison": "integers",

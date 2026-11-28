@@ -3,19 +3,19 @@
     "statement_file": "statement.md",
     "reference": "solutions/7-correct.py",
     "solutions": {
-        "7-1.in": "solutions/7-1.py",
-        "7-2.in": "solutions/7-2.py",
-        "7-3.in": "solutions/7-3.py",
-        "7-4.in": "solutions/7-4.py",
-        "7-5.in": "solutions/7-5.py"
+        "7-1.in": "solutions/7-1.cpp",
+        "7-2.in": "solutions/7-2.cpp",
+        "7-3.in": "solutions/7-3.cpp",
+        "7-4.in": "solutions/7-4.cpp",
+        "7-5.in": "solutions/7-5.cpp"
     },
     "limits": {
-        "time_s": null,
+        "time_s": 2.0,
         "time_mode": "cpu",
-        "confirm_time_limit": false
+        "confirm_time_limit": true
     },
     "input_schema": null,
     "comparison": "tokens",
-    "validator": null,
-    "checker": null
+    "validator": "validator.py",
+    "checker": "checker.py"
 }

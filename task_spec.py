@@ -8,17 +8,17 @@ _OUTPUT_BYTES = 1024 * 1024
 _COMPARISONS = ("tokens", "exact", "integers", "floats")
 _VERDICTS = ("WA", "RE", "TLE")
 _SECTIONS = {
-    "statement": {"условие", "описание", "задача", "statement", "description", "problem statement"},
+    "statement": {"условие", "описание", "описание задачи", "задача", "statement", "description", "problem statement"},
     "input_format": {"ввод", "входные данные", "формат ввода", "формат входных данных", "input", "input format"},
     "output_format": {"вывод", "выходные данные", "формат вывода", "формат выходных данных", "output", "output format"},
-    "constraints": {"ограничения", "ограничения и примечания", "constraints", "limits"},
+    "constraints": {"ограничения", "ограничения и примечания", "примечания", "constraints", "limits", "notes"},
     "examples": {"примеры", "примеры тестов", "examples", "samples", "sample tests"},
 }
 _EXAMPLES = re.compile(r"(?:пример|пример теста|example|sample|sample test)(?:[ \t]*(?:№|#)?[ \t]*[0-9]+)?[.]?$")
 _MARKDOWN_HEADING = re.compile(r"^(#{1,6})[ 	]+(.+?)(?:[ 	]+#+)?$")
 _ARCHIVE_NAME = re.compile(r"[1-9][0-9]*-[1-9][0-9]*[.]in")
 _INTEGER = re.compile(r"[+-]?[0-9]+")
-_RESOURCE = re.compile(r"(?:ограничение времени|ограничение памяти|time limit|memory limit)(?:\s|:|$)")
+_RESOURCE = re.compile(r"(?:лимиты первого этапа|ограничение времени|ограничение памяти|time limit|memory limit)(?:\s|:|$)")
 _FENCE = re.compile(r"^[ \t]{0,3}(~{3,}|`{3,})(.*)$")
 
 
@@ -413,11 +413,18 @@ def import_statement(text: str) -> dict:
     for i, line in enumerate(lines):
         if not line.strip():
             continue
+        if _RESOURCE.match(_heading(line)):
+            content["constraints"].append(line)
+            continue
         title = _MARKDOWN_HEADING.fullmatch(line.strip())
         if title and title[1] == "#" and _section(line) != "statement":
             name = title[2]
             lines = lines[i + 1:]
+        else:
+            lines = lines[i:]
         break
+    else:
+        lines = []
     for line in lines:
         if marker:
             content[section].append(line)
@@ -430,7 +437,11 @@ def import_statement(text: str) -> dict:
             content[section].append(line)
             continue
         if section == "examples":
-            content[section].append(line)
+            key = _section(line)
+            if key in ("constraints", "statement") and _MARKDOWN_HEADING.fullmatch(line.strip()):
+                section = key
+            else:
+                content[section].append(line)
             continue
         key = _section(line)
         if key:

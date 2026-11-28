@@ -1,21 +1,43 @@
 {
     "name": "Алгоритм Евклида",
     "statement_file": "statement.md",
-    "reference": "solutions/2-correct.py",
+    "reference": "solutions/2-correct.cpp",
     "solutions": {
-        "2-1.in": "solutions/2-1.py",
-        "2-2.in": "solutions/2-2.py",
-        "2-3.in": "solutions/2-3.py",
-        "2-4.in": "solutions/2-4.py",
-        "2-5.in": "solutions/2-5.py"
+        "2-1.in": "solutions/2-1.cpp",
+        "2-2.in": "solutions/2-2.cpp",
+        "2-3.in": "solutions/2-3.cpp",
+        "2-4.in": "solutions/2-4.cpp",
+        "2-5.in": "solutions/2-5.cpp"
     },
     "limits": {
-        "time_s": null,
+        "time_s": 1.5,
         "time_mode": "cpu",
-        "confirm_time_limit": false
+        "confirm_time_limit": true
     },
-    "input_schema": null,
-    "comparison": "tokens",
+    "input_schema": {
+        "rows": [
+            {
+                "fields": [
+                    {
+                        "name": "A",
+                        "min": 1,
+                        "max": 1000000000
+                    }
+                ]
+            },
+            {
+                "fields": [
+                    {
+                        "name": "B",
+                        "min": 1,
+                        "max": 1000000000
+                    }
+                ]
+            }
+        ]
+    },
+    "comparison": "integers",
     "validator": null,
-    "checker": null
+    "checker": null,
+    "output_tokens": 1
 }

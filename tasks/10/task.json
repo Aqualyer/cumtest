@@ -1,21 +1,59 @@
 {
     "name": "Точка и многоугольник",
     "statement_file": "statement.md",
-    "reference": "solutions/10-correct.py",
+    "reference": "solutions/10-correct.cpp",
     "solutions": {
-        "10-1.in": "solutions/10-1.py",
-        "10-2.in": "solutions/10-2.py",
-        "10-3.in": "solutions/10-3.py",
-        "10-4.in": "solutions/10-4.py",
-        "10-5.in": "solutions/10-5.py"
+        "10-1.in": "solutions/10-1.cpp",
+        "10-2.in": "solutions/10-2.cpp",
+        "10-3.in": "solutions/10-3.cpp",
+        "10-4.in": "solutions/10-4.cpp",
+        "10-5.in": "solutions/10-5.cpp"
     },
     "limits": {
-        "time_s": null,
+        "time_s": 2.0,
         "time_mode": "cpu",
-        "confirm_time_limit": false
+        "confirm_time_limit": true
     },
-    "input_schema": null,
+    "input_schema": {
+        "rows": [
+            {
+                "fields": [
+                    {
+                        "name": "N",
+                        "min": 1,
+                        "max": 90000
+                    },
+                    {
+                        "name": "x",
+                        "min": -10000,
+                        "max": 10000
+                    },
+                    {
+                        "name": "y",
+                        "min": -10000,
+                        "max": 10000
+                    }
+                ]
+            },
+            {
+                "fields": [
+                    {
+                        "name": "vx",
+                        "min": -10000,
+                        "max": 10000
+                    },
+                    {
+                        "name": "vy",
+                        "min": -10000,
+                        "max": 10000
+                    }
+                ],
+                "repeat": "N"
+            }
+        ]
+    },
     "comparison": "tokens",
     "validator": null,
-    "checker": null
+    "checker": null,
+    "output_tokens": 1
 }

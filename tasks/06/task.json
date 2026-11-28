@@ -10,12 +10,35 @@
         "6-5.in": "solutions/6-5.py"
     },
     "limits": {
-        "time_s": null,
+        "time_s": 2.0,
         "time_mode": "cpu",
-        "confirm_time_limit": false
+        "confirm_time_limit": true
     },
-    "input_schema": null,
-    "comparison": "tokens",
+    "input_schema": {
+        "rows": [
+            {
+                "fields": [
+                    {
+                        "name": "M",
+                        "min": 1,
+                        "max": 1000000000
+                    }
+                ]
+            },
+            {
+                "fields": [
+                    {
+                        "name": "a",
+                        "min": 1,
+                        "max": 1000000000
+                    }
+                ],
+                "count": 31
+            }
+        ]
+    },
+    "comparison": "integers",
     "validator": null,
-    "checker": null
+    "checker": null,
+    "output_tokens": 1
 }

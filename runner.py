@@ -1,5 +1,7 @@
+import hashlib
 import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -184,7 +186,7 @@ def command(path, args):
     if path.suffix.lower() == ".py":
         return [sys.executable, "-B", "-s", "-X", "utf8", str(path), *args]
     if os.name == "nt" and path.suffix.lower() != ".exe":
-        raise ValueError("На Windows поддерживаются программы .py и .exe")
+        raise ValueError("На Windows поддерживаются программы .py, .cpp и .exe")
     return [str(path), *args]
 
 def worker_env(folder):
@@ -211,13 +213,20 @@ class Runner:
 
     def run(self, path: Path, data: bytes, *, args: Sequence[str] = (), wall_only: bool = False) -> RunResult:
         try:
+            path = Path(path).resolve()
+            toolchain = None
+            if path.suffix.lower() == ".cpp":
+                path, toolchain = compile_cpp(path)
             with tempfile.TemporaryDirectory(prefix="contest-run-") as folder:
-                return self.execute(Path(path).resolve(), data, args, wall_only, Path(folder))
+                folder = Path(folder)
+                env = worker_env(folder)
+                if toolchain is not None:
+                    env["PATH"] = str(toolchain)
+                return self.execute(command(path, args), data, wall_only, folder, env)
         except (OSError, ValueError, psutil.Error) as error:
             return RunResult("INFRA", b"", b"", 0.0, None, None, str(error))
 
-    def execute(self, path, data, args, wall_only, folder):
-        argv = command(path, args)
+    def execute(self, argv, data, wall_only, folder, env):
         windows = os.name == "nt"
         job = None
         process = None
@@ -240,7 +249,7 @@ class Runner:
                 start = time.perf_counter()
                 process = subprocess.Popen(
                     argv, stdin=input_file, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    cwd=folder, env=worker_env(folder), start_new_session=not windows,
+                    cwd=folder, env=env, start_new_session=not windows,
                     creationflags=CREATE_SUSPENDED | subprocess.CREATE_NO_WINDOW if windows else 0,
                 )
             usage = None
@@ -304,3 +313,76 @@ class Runner:
         stderr = bytes(capture_err.data) if capture_err is not None else b""
         returncode = process.returncode if process is not None else None
         return RunResult(status, stdout, stderr, wall_s, cpu_s, returncode, detail, limit)
+
+cpp_lock = threading.Lock()
+cpp_cache = {}
+cpp_workspace = None
+
+def find_cxx():
+    configured = os.environ.get("CXX", "").strip()
+    if configured:
+        name = configured.strip('"')
+        found = shutil.which(name)
+        if found is None:
+            raise FileNotFoundError(f"Компилятор из CXX недоступен: {name}")
+    else:
+        found = shutil.which("g++") or shutil.which("clang++")
+        if found is None:
+            raise FileNotFoundError("Для C++ нужен g++ или clang++ в PATH либо полный путь к компилятору в CXX")
+    found = Path(found).absolute()
+    if os.name == "nt" and found.suffix.lower() != ".exe":
+        raise ValueError("CXX должен указывать на исполняемый файл компилятора .exe")
+    return found
+
+def build_cpp(path, cxx, root):
+    folder = Path(tempfile.mkdtemp(prefix="build-", dir=root))
+    exe = folder / ("solution.exe" if os.name == "nt" else "solution")
+    flags = ["-std=gnu++17", "-O2"]
+    stem = cxx.stem.lower()
+    static = os.name == "nt" and (stem == "g++" or stem.startswith("g++-") or "-g++" in stem)
+    env = worker_env(folder)
+    env["PATH"] = os.pathsep.join((str(cxx.parent), os.environ.get("PATH", os.defpath)))
+    for name in ("INCLUDE", "LIB", "LIBPATH", "SDKROOT", "DEVELOPER_DIR"):
+        if name in os.environ:
+            env[name] = os.environ[name]
+    runner = Runner(Limits(time_s=60))
+    argv = [str(cxx), *flags, str(path), "-o", exe.name]
+    if static:
+        argv.insert(1, "-static")
+    result = runner.execute(argv, b"", True, folder, env)
+    if result.status == "RE" and b"<cstdint>" in result.stderr:
+        argv[-3:-3] = ["-include", "cstdint"]
+        result = runner.execute(argv, b"", True, folder, env)
+    if static and result.status == "RE" and (b"cannot find -l" in result.stderr or b"attempted static link" in result.stderr):
+        del argv[1]
+        static = False
+        result = runner.execute(argv, b"", True, folder, env)
+    if result.status == "OK" and exe.is_file():
+        toolchain = cxx.resolve().parent if os.name == "nt" and not static else None
+        return exe, toolchain, ""
+    message = (result.stderr or result.stdout).decode("utf-8", "replace").strip()
+    message = message.replace(str(path), path.name).replace(str(folder), "<сборка>")
+    detail = result.detail if result.status != "OK" else "Исполняемый файл не создан"
+    if message:
+        detail += "\n" + message[:1600]
+    return None, None, f"Не удалось скомпилировать {path.name}. {detail}"
+
+def compile_cpp(path):
+    global cpp_workspace
+    if not path.is_file():
+        raise FileNotFoundError(f"Не найден файл {path.name}")
+    cxx = find_cxx()
+    with cpp_lock:
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        version = (path, digest, cxx, cxx.stat().st_mtime_ns)
+        if version not in cpp_cache:
+            if cpp_workspace is None:
+                cpp_workspace = tempfile.TemporaryDirectory(prefix="contest-cpp-")
+            build = build_cpp(path, cxx, cpp_workspace.name)
+            if hashlib.sha256(path.read_bytes()).digest() != digest:
+                raise OSError(f"Файл {path.name} изменился во время компиляции")
+            cpp_cache[version] = build
+        exe, toolchain, detail = cpp_cache[version]
+    if detail:
+        raise ValueError(detail)
+    return exe, toolchain

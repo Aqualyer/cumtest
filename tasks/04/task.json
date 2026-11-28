@@ -1,5 +1,5 @@
 {
-    "name": "Рюкзак наибольшая стоимость",
+    "name": "Рюкзак: наибольшая стоимость",
     "statement_file": "statement.md",
     "reference": "solutions/4-correct.py",
     "solutions": {
@@ -10,12 +10,50 @@
         "4-5.in": "solutions/4-5.py"
     },
     "limits": {
-        "time_s": null,
+        "time_s": 2.0,
         "time_mode": "cpu",
-        "confirm_time_limit": false
+        "confirm_time_limit": true
     },
-    "input_schema": null,
-    "comparison": "tokens",
+    "input_schema": {
+        "rows": [
+            {
+                "fields": [
+                    {
+                        "name": "N",
+                        "min": 1,
+                        "max": 100
+                    },
+                    {
+                        "name": "M",
+                        "min": 1,
+                        "max": 10000
+                    }
+                ]
+            },
+            {
+                "fields": [
+                    {
+                        "name": "m",
+                        "min": 1,
+                        "max": 100
+                    }
+                ],
+                "count": "N"
+            },
+            {
+                "fields": [
+                    {
+                        "name": "c",
+                        "min": 1,
+                        "max": 100
+                    }
+                ],
+                "count": "N"
+            }
+        ]
+    },
+    "comparison": "integers",
     "validator": null,
-    "checker": null
+    "checker": null,
+    "output_tokens": 1
 }
