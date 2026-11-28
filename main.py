@@ -5,13 +5,14 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkdtemp
 from types import SimpleNamespace
 from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 from model import CHAT_PROMPT, Model, ModelError, ModelResponseError, read_json, task_context
-from search import Search
+from search import MAX_QWEN_ROUNDS, Search
 from task_spec import load_task, write_template
 
 
@@ -36,6 +37,17 @@ def positive(s):
     return n
 
 
+def qwen_rounds(s):
+    n = positive(s)
+    if n > MAX_QWEN_ROUNDS:
+        raise argparse.ArgumentTypeError(f"Максимум {MAX_QWEN_ROUNDS} раундов на решение")
+    return n
+
+
+def windows_file_lock(error):
+    return os.name == "nt" and getattr(error, "winerror", None) in (5, 32, 33)
+
+
 def write_result(path, data, archive=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=path.parent, prefix=path.name + ".", delete=False) as f:
@@ -47,9 +59,21 @@ def write_result(path, data, archive=False):
                     z.writestr(ZipInfo(name), data[name], compress_type=ZIP_DEFLATED)
         else:
             p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        for delay in (0.05, 0.1, 0.2, 0.4, 0.8, 1.0):
+            try:
+                p.replace(path)
+                return
+            except OSError as e:
+                if not windows_file_lock(e):
+                    raise
+                time.sleep(delay)
         p.replace(path)
     finally:
-        p.unlink(missing_ok=True)
+        try:
+            p.unlink(missing_ok=True)
+        except OSError as e:
+            if not windows_file_lock(e):
+                raise
 
 
 def client_call(client, command, *args):
@@ -171,28 +195,47 @@ def chat(o):
             messages.append({"role": "user", "content": "Локальная проверка: " + json.dumps(results, ensure_ascii=False)})
 
 
-def resume_tests(report_path, archive_path, names, input_bytes):
+def read_zip_tests(path, recorded, input_bytes=None):
+    tests = {}
+    if not recorded:
+        return tests
+    with ZipFile(path) as z:
+        known = set(z.namelist())
+        for name, result in recorded.items():
+            if name not in known or (input_bytes is not None and z.getinfo(name).file_size > input_bytes):
+                continue
+            data = z.read(name)
+            if hashlib.sha256(data).hexdigest() == result["sha256"]:
+                tests[name] = data
+    return tests
+
+
+def resume_tests(report_path, archive_path, review_path, names, input_bytes):
     report = json.loads(report_path.read_text(encoding="utf-8"))
     if report.get("mode") != "qwen":
         raise ValueError("Для --resume нужен предыдущий отчёт конкурсного запуска с Qwen")
-    tests = {}
     previous = {}
+    kept_found = {}
+    kept_review = {}
+    kept_reports = []
     for task in report["tasks"]:
-        for name, result in task["found"].items():
-            if names.get(name) != task["task"]:
-                raise ValueError("В предыдущем ZIP есть результаты задач вне выбранного запуска")
-            if result["source"].startswith("Qwen"):
-                previous[name] = result["sha256"]
-    with ZipFile(archive_path) as z:
-        for name, digest in previous.items():
-            if name not in z.namelist() or z.getinfo(name).file_size > input_bytes:
-                continue
-            data = z.read(name)
-            if hashlib.sha256(data).hexdigest() == digest:
-                tests[name] = data
+        solutions = task["found"].keys() | set(task["missing"])
+        if solutions.isdisjoint(names):
+            kept_reports.append(task)
+            kept_found.update(task["found"])
+            kept_review.update(task.get("review", {}))
+            continue
+        if any(names.get(n) != task["task"] for n in solutions):
+            raise ValueError("Настройки задачи отличаются от настроек в предыдущем отчёте")
+        previous.update({n: r for n, r in task["found"].items() if r["source"].startswith("Qwen")})
+    tests = read_zip_tests(archive_path, previous, input_bytes)
     if previous and not tests:
         raise ValueError("В ZIP не найдены тесты, соответствующие предыдущему отчёту")
-    return tests
+    saved = read_zip_tests(archive_path, kept_found)
+    review = read_zip_tests(review_path, kept_review)
+    if len(saved) != len(kept_found) or len(review) != len(kept_review):
+        raise ValueError("ZIP и отчёт по остальным задачам расходятся. Сначала заверши предыдущий запуск")
+    return tests, saved, review, kept_reports
 
 
 def run(o):
@@ -201,8 +244,6 @@ def run(o):
         raise ValueError("--submit доступен при конкурсном запуске с Qwen")
     if o.resume and not contest:
         raise ValueError("--resume доступен при конкурсном запуске с Qwen")
-    if contest and o.rounds == 0:
-        raise ValueError("Для конкурсного запуска нужен хотя бы один раунд Qwen")
     if not contest and o.max_tests is None:
         o.max_tests = 300
     skipped = []
@@ -233,37 +274,60 @@ def run(o):
             raise ValueError("В разных задачах повторяются имена для ZIP: " + ", ".join(sorted(common)))
         names.update(dict.fromkeys(task.solutions, task.name))
     prefix = "" if contest else "local-"
-    archive_path = o.output / (prefix + "tests.zip")
-    review_path = o.output / (prefix + "needs-review.zip")
-    report_path = o.output / (prefix + "report.json")
+    output = o.output
+    archive_name = prefix + "tests.zip"
+    review_name = prefix + "needs-review.zip"
+    report_name = prefix + "report.json"
+    archive_path = output / archive_name
+    review_path = output / review_name
+    report_path = output / report_name
     seed_paths = [p.resolve() for p in o.seed_archive]
     seed_paths.extend(task.seed_archive for task in tasks if task.seed_archive is not None)
     if archive_path.resolve() in seed_paths or review_path.resolve() in seed_paths:
         raise ValueError("Входной и выходной ZIP совпадают. Укажи другую папку через --output")
 
     searches = [Search(task, o) for task in tasks]
+    total = len(names)
+    kept_found = {}
+    kept_review = {}
+    kept_reports = []
     errors = 0
     interrupted = False
 
     def save():
-        found = {n: data for s in searches for n, (data, _) in s.found.items()}
-        review = {n: data for s in searches for n, (data, _) in s.review.items()}
-        write_result(archive_path, found, archive=True)
-        write_result(review_path, review, archive=True)
-        write_result(report_path, {
+        nonlocal output
+        found = {**kept_found, **{n: data for s in searches for n, (data, _) in s.found.items()}}
+        review = {**kept_review, **{n: data for s in searches for n, (data, _) in s.review.items()}}
+        report = {
             "found": len(found),
-            "total": len(names),
+            "total": total,
             "model_requests": model.requests if model is not None else 0,
             "model_tokens": model.tokens if model is not None else {"prompt": 0, "completion": 0},
             "mode": "qwen" if contest else "replay" if o.replay else "offline",
             "interrupted": interrupted,
-            "tasks": [s.report() for s in searches],
+            "tasks": kept_reports + [s.report() for s in searches],
             "skipped": skipped,
-        })
+        }
+
+        def write(folder):
+            write_result(folder / archive_name, found, archive=True)
+            write_result(folder / review_name, review, archive=True)
+            write_result(folder / report_name, report)
+
+        try:
+            write(output)
+        except OSError as e:
+            if not windows_file_lock(e):
+                raise
+            recovery = Path(mkdtemp(prefix=output.name + "-recovery-", dir=output.parent))
+            write(recovery)
+            output = recovery
+            print(f"  Windows удерживает файл. Дальше сохраняю результаты в {output.resolve()}", flush=True)
         return len(found), len(review)
 
     if o.resume:
-        previous = resume_tests(report_path, archive_path, names, o.input_bytes)
+        previous, kept_found, kept_review, kept_reports = resume_tests(report_path, archive_path, review_path, names, o.input_bytes)
+        total += sum(len(t["found"]) + len(t["missing"]) for t in kept_reports)
         print(f"Перепроверяю тесты прошлого запуска: {len(previous)}", flush=True)
         try:
             for s in searches:
@@ -280,8 +344,6 @@ def run(o):
             if contest:
                 s.on_found = save
             try:
-                if contest and o.rounds is None and task.input_schema is None and task.validator is None and not s.done():
-                    raise ValueError("Для поиска до подтверждённого результата настрой input_schema или validator. Для пробного запуска можно указать --rounds.")
                 if not o.resume:
                     s.prepare(model)
                 s.find(model)
@@ -293,6 +355,10 @@ def run(o):
                     s.found.clear()
                     s.review.clear()
             print(f"  Контртестов: {len(s.found)}/{len(task.solutions)}, кандидатов: {len(s.seen)}", flush=True)
+            if contest:
+                pending = [n for n in task.solutions if n not in s.found]
+                if pending:
+                    print("  Осталось: " + ", ".join(pending), flush=True)
             for note in s.notes:
                 print("  " + note, flush=True)
     except KeyboardInterrupt:
@@ -300,10 +366,11 @@ def run(o):
         print("\nПоиск остановлен. Сохраняю результат.", flush=True)
 
     found, review = save()
-    print(f"Итого: {found}/{len(names)}. ZIP: {archive_path.resolve()}")
+    archive_path = output / archive_name
+    print(f"Итого: {found}/{total}. ZIP: {archive_path.resolve()}")
     if review:
-        print(f"Кандидаты для ручной проверки: {review_path.resolve()}")
-    print(f"Отчёт: {report_path.resolve()}", flush=True)
+        print(f"Кандидаты для ручной проверки: {(output / review_name).resolve()}")
+    print(f"Отчёт: {(output / report_name).resolve()}", flush=True)
     if interrupted:
         return 130
     if o.submit:
@@ -333,7 +400,7 @@ def main(argv=None):
     c.add_argument("--seed-archive", action="append", type=Path, default=[])
     c.add_argument("--seed", type=int, default=42)
     c.add_argument("--generated", type=count, default=80)
-    c.add_argument("--rounds", type=count, help="Остановиться после заданного числа раундов Qwen")
+    c.add_argument("--rounds", type=qwen_rounds, default=MAX_QWEN_ROUNDS, help="Раунды Qwen на одно решение (1–10, по умолчанию 10)")
     c.add_argument("--per-request", type=positive, default=8)
     c.add_argument("--hint", default="", help="Дополнительная подсказка Qwen для этого запуска")
     c.add_argument("--max-tests", type=positive, help="Ограничить число проверяемых входов")

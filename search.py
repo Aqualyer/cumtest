@@ -8,6 +8,9 @@ from judge import Judge, describe
 from model import ModelError, ModelResponseError
 
 
+MAX_QWEN_ROUNDS = 10
+
+
 def preview(b, cap=220):
     s = b[:cap].decode("utf-8", "replace")
     if len(b) > cap:
@@ -41,6 +44,7 @@ class Search:
         self.events = []
         self.notes = []
         self.counts = Counter()
+        self.rounds_by_solution = {}
         self.feedback = {name: deque(maxlen=5) for name in task.solutions}
         self.on_found = None
         self.api_failed = False
@@ -231,19 +235,17 @@ class Search:
 
     def ask(self, model):
         o = self.options
-        i = 0
-        boundary_checked = set()
-        while not self.done() and (o.rounds is None or i < o.rounds):
-            i += 1
-            for name in self.task.solutions:
+        for name in self.task.solutions:
+            phase = "boundaries"
+            for i in range(1, o.rounds + 1):
                 if self.done():
                     return
                 if name in self.found:
-                    continue
-                phase = "blocks" if name in boundary_checked else "boundaries"
+                    break
                 label = "границы" if phase == "boundaries" else "блоки кода"
                 print(f"  Qwen, {name}, раунд {i} — {label}", flush=True)
                 try:
+                    self.rounds_by_solution[name] = i
                     self.counts[f"qwen_{phase}_requests"] += 1
                     feedback = [{"round": i, "phase": phase, "tested_inputs": self.counts["search_inputs"]}, *self.feedback[name]]
                     proposals = model.propose(self.task, name, feedback, o.per_request)
@@ -264,11 +266,13 @@ class Search:
                         self.counts["bad_candidates"] += 1
                         self.feedback[name].append({"result": str(e)})
                         continue
-                    boundary_checked.add(name)
+                    phase = "blocks"
                     reason = candidate.get("reason", "") if isinstance(candidate, dict) else ""
                     if not isinstance(reason, str):
                         reason = ""
                     self.check(data, f"Qwen, раунд {i}", target=name, reason=reason[:500])
+            if name not in self.found and self.rounds_by_solution.get(name) == o.rounds:
+                print(f"  {name}: за {o.rounds} раундов контртест не найден", flush=True)
 
     def prepare(self, model, restored=()):
         self.model_mode = model is not None
@@ -303,6 +307,7 @@ class Search:
             "limits": self.task.limits,
             "test_count": len(self.seen),
             "counters": dict(self.counts),
+            "rounds_by_solution": self.rounds_by_solution,
             "found": {name: result for name, (_, result) in self.found.items()},
             "review": {name: result for name, (_, result) in self.review.items()},
             "missing": [name for name in self.task.solutions if name not in self.found],
