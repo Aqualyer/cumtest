@@ -175,14 +175,17 @@ class Search:
             info.update({"verdict": status, "judgement": detail})
             e["targets"][name] = info
             self.counts[status] += 1
-            self.feedback[name].append({
+            feedback = {
                 "stdin": preview(data, 160),
                 "reference": preview(ref.stdout, 120),
                 "actual": preview(r.stdout, 120),
                 "result": status if not detail else status + ", " + detail.replace(str(path), path.name)[:180],
                 "seconds": round(r.wall_s, 4),
                 "cpu_seconds": None if r.cpu_s is None else round(r.cpu_s, 4),
-            })
+            }
+            if reason:
+                feedback["hypothesis"] = reason[:200]
+            self.feedback[name].append(feedback)
             if not calibration:
                 self.keep(name, data, e)
 
@@ -229,6 +232,7 @@ class Search:
     def ask(self, model):
         o = self.options
         i = 0
+        boundary_checked = set()
         while not self.done() and (o.rounds is None or i < o.rounds):
             i += 1
             for name in self.task.solutions:
@@ -236,9 +240,12 @@ class Search:
                     return
                 if name in self.found:
                     continue
-                print(f"  Qwen, {name}, раунд {i}", flush=True)
+                phase = "blocks" if name in boundary_checked else "boundaries"
+                label = "границы" if phase == "boundaries" else "блоки кода"
+                print(f"  Qwen, {name}, раунд {i} — {label}", flush=True)
                 try:
-                    feedback = [{"round": i, "tested_inputs": self.counts["search_inputs"]}, *self.feedback[name]]
+                    self.counts[f"qwen_{phase}_requests"] += 1
+                    feedback = [{"round": i, "phase": phase, "tested_inputs": self.counts["search_inputs"]}, *self.feedback[name]]
                     proposals = model.propose(self.task, name, feedback, o.per_request)
                 except ModelResponseError as e:
                     self.notes.append(f"{name}: {e}")
@@ -257,6 +264,7 @@ class Search:
                         self.counts["bad_candidates"] += 1
                         self.feedback[name].append({"result": str(e)})
                         continue
+                    boundary_checked.add(name)
                     reason = candidate.get("reason", "") if isinstance(candidate, dict) else ""
                     if not isinstance(reason, str):
                         reason = ""
