@@ -1,0 +1,21 @@
+{
+    "name": "Лишние рёбра",
+    "statement_file": "statement.md",
+    "reference": "solutions/8-correct.py",
+    "solutions": {
+        "8-1.in": "solutions/8-1.py",
+        "8-2.in": "solutions/8-2.py",
+        "8-3.in": "solutions/8-3.py",
+        "8-4.in": "solutions/8-4.py",
+        "8-5.in": "solutions/8-5.py"
+    },
+    "limits": {
+        "time_s": null,
+        "time_mode": "cpu",
+        "confirm_time_limit": false
+    },
+    "input_schema": null,
+    "comparison": "tokens",
+    "validator": null,
+    "checker": null
+}

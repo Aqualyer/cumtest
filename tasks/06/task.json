@@ -1,0 +1,21 @@
+{
+    "name": "Интернет",
+    "statement_file": "statement.md",
+    "reference": "solutions/6-correct.py",
+    "solutions": {
+        "6-1.in": "solutions/6-1.py",
+        "6-2.in": "solutions/6-2.py",
+        "6-3.in": "solutions/6-3.py",
+        "6-4.in": "solutions/6-4.py",
+        "6-5.in": "solutions/6-5.py"
+    },
+    "limits": {
+        "time_s": null,
+        "time_mode": "cpu",
+        "confirm_time_limit": false
+    },
+    "input_schema": null,
+    "comparison": "tokens",
+    "validator": null,
+    "checker": null
+}

@@ -1,0 +1,21 @@
+{
+    "name": "Точка и многоугольник",
+    "statement_file": "statement.md",
+    "reference": "solutions/10-correct.py",
+    "solutions": {
+        "10-1.in": "solutions/10-1.py",
+        "10-2.in": "solutions/10-2.py",
+        "10-3.in": "solutions/10-3.py",
+        "10-4.in": "solutions/10-4.py",
+        "10-5.in": "solutions/10-5.py"
+    },
+    "limits": {
+        "time_s": null,
+        "time_mode": "cpu",
+        "confirm_time_limit": false
+    },
+    "input_schema": null,
+    "comparison": "tokens",
+    "validator": null,
+    "checker": null
+}

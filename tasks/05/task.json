@@ -1,0 +1,21 @@
+{
+    "name": "Кассы",
+    "statement_file": "statement.md",
+    "reference": "solutions/5-correct.py",
+    "solutions": {
+        "5-1.in": "solutions/5-1.py",
+        "5-2.in": "solutions/5-2.py",
+        "5-3.in": "solutions/5-3.py",
+        "5-4.in": "solutions/5-4.py",
+        "5-5.in": "solutions/5-5.py"
+    },
+    "limits": {
+        "time_s": null,
+        "time_mode": "cpu",
+        "confirm_time_limit": false
+    },
+    "input_schema": null,
+    "comparison": "tokens",
+    "validator": null,
+    "checker": null
+}

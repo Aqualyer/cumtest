@@ -1,0 +1,26 @@
+{
+    "name": "Скорая помощь",
+    "statement_file": "statement.md",
+    "reference": "solutions/1-correct.py",
+    "solutions": {
+        "1-1.in": "solutions/1-1.py",
+        "1-2.in": "solutions/1-2.py",
+        "1-3.in": "solutions/1-3.py",
+        "1-4.in": "solutions/1-4.py",
+        "1-5.in": "solutions/1-5.py"
+    },
+    "limits": {"confirm_time_limit": false},
+    "input_schema": {
+        "fields": [
+            {"name": "K1", "min": 1, "max": 1000000},
+            {"name": "M", "min": 1, "max": 1000000},
+            {"name": "K2", "min": 1, "max": 1000000},
+            {"name": "P2", "min": 1, "max": 1000000},
+            {"name": "N2", "min": 1, "max": 1000000}
+        ]
+    },
+    "comparison": "integers",
+    "output_tokens": 2,
+    "seed_archive": "seed.zip",
+    "generator": "generator.py"
+}

@@ -1,0 +1,21 @@
+{
+    "name": "Алгоритм Евклида",
+    "statement_file": "statement.md",
+    "reference": "solutions/2-correct.py",
+    "solutions": {
+        "2-1.in": "solutions/2-1.py",
+        "2-2.in": "solutions/2-2.py",
+        "2-3.in": "solutions/2-3.py",
+        "2-4.in": "solutions/2-4.py",
+        "2-5.in": "solutions/2-5.py"
+    },
+    "limits": {
+        "time_s": null,
+        "time_mode": "cpu",
+        "confirm_time_limit": false
+    },
+    "input_schema": null,
+    "comparison": "tokens",
+    "validator": null,
+    "checker": null
+}

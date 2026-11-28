@@ -1,0 +1,21 @@
+{
+    "name": "Фибоначчи возвращается",
+    "statement_file": "statement.md",
+    "reference": "solutions/9-correct.py",
+    "solutions": {
+        "9-1.in": "solutions/9-1.py",
+        "9-2.in": "solutions/9-2.py",
+        "9-3.in": "solutions/9-3.py",
+        "9-4.in": "solutions/9-4.py",
+        "9-5.in": "solutions/9-5.py"
+    },
+    "limits": {
+        "time_s": null,
+        "time_mode": "cpu",
+        "confirm_time_limit": false
+    },
+    "input_schema": null,
+    "comparison": "tokens",
+    "validator": null,
+    "checker": null
+}

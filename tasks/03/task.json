@@ -1,0 +1,21 @@
+{
+    "name": "Файловый менеджер",
+    "statement_file": "statement.md",
+    "reference": "solutions/3-correct.py",
+    "solutions": {
+        "3-1.in": "solutions/3-1.py",
+        "3-2.in": "solutions/3-2.py",
+        "3-3.in": "solutions/3-3.py",
+        "3-4.in": "solutions/3-4.py",
+        "3-5.in": "solutions/3-5.py"
+    },
+    "limits": {
+        "time_s": null,
+        "time_mode": "cpu",
+        "confirm_time_limit": false
+    },
+    "input_schema": null,
+    "comparison": "tokens",
+    "validator": null,
+    "checker": null
+}
